@@ -5,6 +5,9 @@ import { trigger } from "../workflows/trigger";
 
 type ActivitySummary = Recognizer["activitySummaries"][number];
 
+const ARM_REQUIRED_HZ = 40;
+const ARM_REQUIRED_MS = 2000;
+
 const INFERENCE_PERIOD_MS = 250;
 
 export function mountLiveTab(container: HTMLElement): () => void {
@@ -19,6 +22,7 @@ export function mountLiveTab(container: HTMLElement): () => void {
         </label>
       </div>
       <p id="live-hint" class="muted">Loading activities…</p>
+      <div id="arm-pill" class="arm-pill arm-idle">idle</div>
       <div id="live-activities" class="live-activities"></div>
     </section>
     <section class="panel">
@@ -35,6 +39,7 @@ export function mountLiveTab(container: HTMLElement): () => void {
 
   const detectToggle = byId<HTMLInputElement>("detect-toggle");
   const hint = byId<HTMLParagraphElement>("live-hint");
+  const armPill = byId<HTMLDivElement>("arm-pill");
   const activitiesEl = byId<HTMLDivElement>("live-activities");
   const feedEl = byId<HTMLOListElement>("event-feed");
   const clearBtn = byId<HTMLButtonElement>("clear-feed");
@@ -44,6 +49,7 @@ export function mountLiveTab(container: HTMLElement): () => void {
   const activityNames = new Map<string, string>();
   const counts = new Map<string, number>();
   let inferenceTimer: number | null = null;
+  let hzGoodSinceMs = 0;
 
   void initialize();
 
@@ -127,6 +133,12 @@ export function mountLiveTab(container: HTMLElement): () => void {
             <div class="live-row-info">
               <div class="live-row-name">${escape(s.name)}</div>
               <div class="muted small">${s.templateCount} samples · threshold ${formatThreshold(s.threshold)}</div>
+              <div class="sensitivity">
+                <span class="muted small">strict</span>
+                <input type="range" min="0" max="100" step="1" value="${s.sensitivity}" data-sensitivity="${s.id}" />
+                <span class="muted small">loose</span>
+                <span class="sens-value" data-sensitivity-value="${s.id}">${s.sensitivity}</span>
+              </div>
             </div>
             <div class="live-row-actions">
               <label class="enable-toggle">
@@ -140,10 +152,19 @@ export function mountLiveTab(container: HTMLElement): () => void {
       })
       .join("");
     activitiesEl.querySelectorAll<HTMLInputElement>("[data-enable]").forEach((input) => {
-      input.addEventListener("change", async () => {
+      input.addEventListener("change", () => {
         const activityId = input.dataset.enable ?? "";
         recognizer.setEnabled(activityId, input.checked);
         renderActivities(recognizer.activitySummaries);
+      });
+    });
+    activitiesEl.querySelectorAll<HTMLInputElement>("[data-sensitivity]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const activityId = input.dataset.sensitivity ?? "";
+        const value = Number.parseInt(input.value, 10);
+        recognizer.setSensitivity(activityId, value);
+        const display = activitiesEl.querySelector(`[data-sensitivity-value="${activityId}"]`);
+        if (display) display.textContent = String(value);
       });
     });
   }
@@ -164,15 +185,47 @@ export function mountLiveTab(container: HTMLElement): () => void {
 
   function startInferenceLoop(): void {
     if (inferenceTimer !== null) return;
+    hzGoodSinceMs = 0;
     inferenceTimer = window.setInterval(() => {
       const sampleRate = motionStats.snapshot().sampleRateHz;
-      if (sampleRate < 30) return;
+      const now = performance.now();
+      const armed = updateArmingState(sampleRate, now);
+      if (!armed) return;
       const readings = liveBuffer.snapshot();
-      const detections = recognizer.evaluate(readings, performance.now());
+      const detections = recognizer.evaluate(readings, now);
       detections.forEach((detection) => {
         void trigger.fire(detection);
       });
     }, INFERENCE_PERIOD_MS);
+  }
+
+  function updateArmingState(sampleRate: number, now: number): boolean {
+    if (!ring.connected) {
+      hzGoodSinceMs = 0;
+      armPill.textContent = "no ring";
+      armPill.className = "arm-pill arm-bad";
+      return false;
+    }
+    if (sampleRate < ARM_REQUIRED_HZ) {
+      hzGoodSinceMs = 0;
+      armPill.textContent = `low rate · ${sampleRate.toFixed(0)} Hz`;
+      armPill.className = "arm-pill arm-warn";
+      return false;
+    }
+    if (hzGoodSinceMs === 0) {
+      hzGoodSinceMs = now;
+      armPill.textContent = "arming…";
+      armPill.className = "arm-pill arm-warn";
+      return false;
+    }
+    if (now - hzGoodSinceMs < ARM_REQUIRED_MS) {
+      armPill.textContent = "arming…";
+      armPill.className = "arm-pill arm-warn";
+      return false;
+    }
+    armPill.textContent = `armed · ${sampleRate.toFixed(0)} Hz`;
+    armPill.className = "arm-pill arm-good";
+    return true;
   }
 
   function stopInferenceLoop(): void {
@@ -180,6 +233,8 @@ export function mountLiveTab(container: HTMLElement): () => void {
       window.clearInterval(inferenceTimer);
       inferenceTimer = null;
     }
+    armPill.textContent = "idle";
+    armPill.className = "arm-pill arm-idle";
   }
 
   return () => {

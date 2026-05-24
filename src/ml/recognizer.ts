@@ -30,13 +30,21 @@ interface ActivityRuntime {
 export class Recognizer {
   private readonly runtimes = new Map<string, ActivityRuntime>();
 
-  get activitySummaries(): { id: string; name: string; templateCount: number; enabled: boolean; threshold: number }[] {
+  get activitySummaries(): {
+    id: string;
+    name: string;
+    templateCount: number;
+    enabled: boolean;
+    threshold: number;
+    sensitivity: number;
+  }[] {
     return [...this.runtimes.values()].map((rt) => ({
       id: rt.activity.id,
       name: rt.activity.name,
       templateCount: rt.templates.length,
       enabled: rt.activity.enabled,
       threshold: rt.activity.threshold,
+      sensitivity: rt.activity.sensitivity,
     }));
   }
 
@@ -61,6 +69,13 @@ export class Recognizer {
     const runtime = this.runtimes.get(activityId);
     if (!runtime) return;
     runtime.activity.enabled = enabled;
+    void db.activities.put(runtime.activity);
+  }
+
+  setSensitivity(activityId: string, sensitivity: number): void {
+    const runtime = this.runtimes.get(activityId);
+    if (!runtime) return;
+    runtime.activity.sensitivity = Math.max(0, Math.min(100, sensitivity));
     void db.activities.put(runtime.activity);
   }
 
