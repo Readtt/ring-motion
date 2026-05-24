@@ -1,7 +1,7 @@
 import { ring, liveBuffer } from "../state";
 import { db, newId, type Activity, type Template } from "../store/db";
 import { medianLength, prepareTemplate } from "../ml/template";
-import { computeEnvelope } from "../ml/dtw";
+import { estimateThreshold } from "../ml/threshold";
 import type { MotionReading } from "../ble/motion";
 
 interface RecordingSession {
@@ -169,34 +169,19 @@ export function mountActivitiesTab(container: HTMLElement): () => void {
 
 async function saveActivity(session: RecordingSession): Promise<void> {
   const targetLengths: number[] = [];
-  const preparedReps: { readings: MotionReading[]; durationMs: number }[] = [];
   for (const rep of session.reps) {
     const probe = prepareTemplate(rep.readings, null);
     if (!probe) throw new Error("One rep has too few samples to resample.");
     targetLengths.push(probe.length);
-    preparedReps.push({ readings: rep.readings, durationMs: probe.durationMs });
   }
   const target = medianLength(targetLengths);
   const activityId = newId();
   const now = Date.now();
-  const activity: Activity = {
-    id: activityId,
-    name: session.activityName,
-    createdAt: now,
-    templateLength: target,
-    threshold: Infinity,
-    sensitivity: 50,
-    enabled: false,
-  };
-  await db.activities.put(activity);
 
+  const templates: Template[] = [];
   for (const rep of session.reps) {
     const prepared = prepareTemplate(rep.readings, target);
     if (!prepared) continue;
-    // Envelope is stored at recognizer time; for now we just persist channels.
-    // (computeEnvelope is imported here to keep the template module API ready
-    // for the next step, and to ensure tree-shaking keeps it bundled.)
-    void computeEnvelope;
     const template: Template = {
       id: newId(),
       activityId,
@@ -207,8 +192,21 @@ async function saveActivity(session: RecordingSession): Promise<void> {
       z: prepared.z,
       mag: prepared.mag,
     };
+    templates.push(template);
     await db.templates.put(template);
   }
+
+  const estimate = estimateThreshold(templates);
+  const activity: Activity = {
+    id: activityId,
+    name: session.activityName,
+    createdAt: now,
+    templateLength: target,
+    threshold: estimate.threshold,
+    sensitivity: 50,
+    enabled: templates.length >= 3,
+  };
+  await db.activities.put(activity);
 }
 
 function renderActivityRow(activity: Activity, templateCount: number): string {
