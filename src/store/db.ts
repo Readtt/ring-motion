@@ -1,11 +1,13 @@
 import { createStore, del, entries, get, keys, set, type UseStore } from "idb-keyval";
 
-const DB_NAME = "ring-motion";
-
-const activitiesStore: UseStore = createStore(DB_NAME, "activities");
-const templatesStore: UseStore = createStore(DB_NAME, "templates");
-const eventsStore: UseStore = createStore(DB_NAME, "events");
-const settingsStore: UseStore = createStore(DB_NAME, "settings");
+// idb-keyval's createStore opens a DB at version 1 with exactly one store.
+// Calling it 4× against the same DB name only creates the first store; the
+// rest silently fail. So we use one DB per logical store — cheap and avoids
+// version-bump migration code entirely.
+const activitiesStore: UseStore = createStore("ring-motion-activities", "items");
+const templatesStore: UseStore = createStore("ring-motion-templates", "items");
+const eventsStore: UseStore = createStore("ring-motion-events", "items");
+const settingsStore: UseStore = createStore("ring-motion-settings", "items");
 
 export interface Activity {
   id: string;
