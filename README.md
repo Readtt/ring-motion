@@ -1,5 +1,7 @@
 # ring-motion
 
+> **Status: WIP.** The recognizer doesn't fully work yet — I'm still iterating on the algorithm. Templates auto-trim to motion events and the energy gate kills most still-ring false positives, but detection reliability isn't where I want it. See [`docs/ML.md`](docs/ML.md) for the current pipeline and the open items at the end of that file.
+
 Teach a Colmi R02 smart ring to recognize your own motions — record an activity a handful of times, then it logs every time you do it again. Runs entirely in the browser. No cloud.
 
 ## What it does
