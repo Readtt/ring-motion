@@ -165,3 +165,35 @@ body {
   color: var(--text-dim);
   font-size: 11px;
 }
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  gap: 12px;
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.small {
+  font-size: 11px;
+}
+
+.chart {
+  width: 100%;
+  min-height: 240px;
+}
+
+/* uPlot dark theme tweaks */
+.u-legend {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.u-legend .u-marker {
+  border-radius: 2px;
+}

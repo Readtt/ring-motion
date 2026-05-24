@@ -1,6 +1,7 @@
 import "./styles.css";
 import { RingBleClient } from "./ble/ringBle";
 import { decodeMotionPacket, MotionStats } from "./ble/motion";
+import { LiveChart } from "./ui/chart";
 
 const app = document.getElementById("app");
 if (!app) throw new Error("#app root missing");
@@ -26,13 +27,19 @@ app.innerHTML = `
       </div>
     </section>
     <section class="panel">
-      <p class="muted">Live X / Y / Z preview lands in the next commit. For now, open DevTools console to see decoded samples flowing.</p>
+      <div class="panel-head">
+        <h2 class="panel-title">Live acceleration</h2>
+        <span class="muted small">last 8 s · ±4 g range</span>
+      </div>
+      <div id="chart" class="chart"></div>
     </section>
   </main>
 `;
 
 const client = new RingBleClient();
 const stats = new MotionStats();
+const chart = new LiveChart(byId<HTMLDivElement>("chart"));
+chart.mount();
 const pairBtn = byId<HTMLButtonElement>("pair-btn");
 const disconnectBtn = byId<HTMLButtonElement>("disconnect-btn");
 const deviceInfo = byId<HTMLParagraphElement>("device-info");
@@ -58,6 +65,7 @@ pairBtn.addEventListener("click", async () => {
     pairBtn.hidden = true;
     stats.reset();
 
+    chart.clear();
     client.onPacket((packet) => {
       const reading = decodeMotionPacket(packet);
       if (!reading) return;
@@ -65,12 +73,7 @@ pairBtn.addEventListener("click", async () => {
       metricHz.textContent = snapshot.sampleRateHz.toFixed(0);
       metricJitter.textContent = snapshot.jitterMs.toFixed(1);
       metricSamples.textContent = snapshot.packetCount.toLocaleString();
-      // eslint-disable-next-line no-console
-      if (snapshot.packetCount % 50 === 0) {
-        console.debug(
-          `[motion] ${reading.x.toFixed(2)}g, ${reading.y.toFixed(2)}g, ${reading.z.toFixed(2)}g  |mag|=${reading.mag.toFixed(2)}g`,
-        );
-      }
+      chart.push(reading);
     });
 
     client.onDisconnect(() => {
