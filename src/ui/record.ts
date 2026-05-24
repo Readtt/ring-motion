@@ -94,9 +94,23 @@ export function mountActivitiesTab(container: HTMLElement): () => void {
       setRecStatus("warn", `Only ${readings.length} samples — too short. Try again.`);
       return;
     }
+    // Probe immediately so the user can re-record a flaky rep on the spot
+    // instead of finding out at save time.
+    const probe = prepareTemplate(readings, null);
+    if (!probe) {
+      const gaps = largestGapMs(readings);
+      setRecStatus(
+        "warn",
+        `Rep dropped — biggest BLE gap was ${gaps.toFixed(0)} ms. Hold the ring steady-handed and try again.`,
+      );
+      return;
+    }
     session.reps.push({ startTs: repStartTs, endTs, readings });
     refreshRecorder();
-    setRecStatus("good", `Captured rep #${session.reps.length} (${readings.length} samples, ${(endTs - repStartTs).toFixed(0)} ms).`);
+    setRecStatus(
+      "good",
+      `Captured rep #${session.reps.length} (${readings.length} samples, ${(endTs - repStartTs).toFixed(0)} ms).`,
+    );
   });
 
   cancelBtn.addEventListener("click", () => {
@@ -111,10 +125,13 @@ export function mountActivitiesTab(container: HTMLElement): () => void {
     if (!session || session.reps.length === 0) return;
     saveBtn.disabled = true;
     try {
-      await saveActivity(session);
+      const result = await saveActivity(session);
       session = null;
       recorder.hidden = true;
       await renderList();
+      if (result.skipped > 0) {
+        console.warn(`[ring-motion] Saved ${result.saved} templates, skipped ${result.skipped} reps with BLE gaps.`);
+      }
     } catch (error) {
       setRecStatus("bad", `Save failed: ${error instanceof Error ? error.message : String(error)}`);
       saveBtn.disabled = false;
@@ -167,21 +184,28 @@ export function mountActivitiesTab(container: HTMLElement): () => void {
   };
 }
 
-async function saveActivity(session: RecordingSession): Promise<void> {
+async function saveActivity(session: RecordingSession): Promise<{ saved: number; skipped: number }> {
   const targetLengths: number[] = [];
   for (const rep of session.reps) {
     const probe = prepareTemplate(rep.readings, null);
-    if (!probe) throw new Error("One rep has too few samples to resample.");
+    if (!probe) continue;
     targetLengths.push(probe.length);
+  }
+  if (targetLengths.length === 0) {
+    throw new Error("Every rep had BLE gaps too large to resample. Try again with a steadier connection.");
   }
   const target = medianLength(targetLengths);
   const activityId = newId();
   const now = Date.now();
 
   const templates: Template[] = [];
+  let skipped = 0;
   for (const rep of session.reps) {
     const prepared = prepareTemplate(rep.readings, target);
-    if (!prepared) continue;
+    if (!prepared) {
+      skipped += 1;
+      continue;
+    }
     const template: Template = {
       id: newId(),
       activityId,
@@ -207,6 +231,19 @@ async function saveActivity(session: RecordingSession): Promise<void> {
     enabled: templates.length >= 3,
   };
   await db.activities.put(activity);
+  return { saved: templates.length, skipped };
+}
+
+function largestGapMs(readings: readonly MotionReading[]): number {
+  let max = 0;
+  for (let i = 1; i < readings.length; i += 1) {
+    const a = readings[i - 1];
+    const b = readings[i];
+    if (!a || !b) continue;
+    const gap = b.timestamp - a.timestamp;
+    if (gap > max) max = gap;
+  }
+  return max;
 }
 
 function renderActivityRow(activity: Activity, templateCount: number): string {

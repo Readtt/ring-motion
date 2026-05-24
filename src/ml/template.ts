@@ -5,6 +5,10 @@ import type { MotionReading } from "../ble/motion";
 
 const SAMPLE_RATE_HZ = 50;
 const LOWPASS_HZ = 10;
+// Be generous with BLE jitter — real-world streams drop multi-sample bursts
+// every few seconds even on a clean connection. The interpolator can bridge
+// gaps comfortably up to half a second without distorting the shape we match on.
+const MAX_GAP_MS = 500;
 
 const LP = designLowPass(LOWPASS_HZ, SAMPLE_RATE_HZ);
 
@@ -33,7 +37,7 @@ export function prepareTemplate(
   readings: readonly MotionReading[],
   targetLength: number | null = null,
 ): PreparedTemplate | null {
-  const resampled = resampleUniform(readings, SAMPLE_RATE_HZ);
+  const resampled = resampleUniform(readings, SAMPLE_RATE_HZ, MAX_GAP_MS);
   if (!resampled) return null;
   const durationMs = (resampled.length - 1) * resampled.dtMs;
 
