@@ -95,21 +95,31 @@ export function mountActivitiesTab(container: HTMLElement): () => void {
       return;
     }
     // Probe immediately so the user can re-record a flaky rep on the spot
-    // instead of finding out at save time.
+    // instead of finding out at save time. The probe also auto-trims to the
+    // motion event so they can see what we'll actually match on.
     const probe = prepareTemplate(readings, null);
     if (!probe) {
       const gaps = largestGapMs(readings);
-      setRecStatus(
-        "warn",
-        `Rep dropped — biggest BLE gap was ${gaps.toFixed(0)} ms. Hold the ring steady-handed and try again.`,
-      );
+      if (gaps > 500) {
+        setRecStatus(
+          "warn",
+          `Rep dropped — biggest BLE gap was ${gaps.toFixed(0)} ms. Hold the ring steady-handed and try again.`,
+        );
+      } else {
+        setRecStatus(
+          "warn",
+          `No clear motion detected in this rep. Make the gesture more pronounced and try again.`,
+        );
+      }
       return;
     }
     session.reps.push({ startTs: repStartTs, endTs, readings });
     refreshRecorder();
+    const rawMs = probe.rawDurationMs.toFixed(0);
+    const trimmedMs = probe.durationMs.toFixed(0);
     setRecStatus(
       "good",
-      `Captured rep #${session.reps.length} (${readings.length} samples, ${(endTs - repStartTs).toFixed(0)} ms).`,
+      `Captured rep #${session.reps.length} — trimmed to <strong>${trimmedMs} ms</strong> of motion from ${rawMs} ms recording (peak jerk ${probe.peakJerk.toFixed(1)} g/s).`,
     );
   });
 

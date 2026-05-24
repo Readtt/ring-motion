@@ -86,16 +86,33 @@ samples go through:
 
 1. **Resample to uniform 50 Hz** (`src/signal/resample.ts`). BLE delivery
    jitters; we want a clean grid for both training and matching. Gaps over
-   200 ms cause the window to be rejected — better no answer than a bad one.
+   500 ms cause the window to be rejected — better no answer than a bad one.
 2. **Zero-phase Butterworth low-pass at 10 Hz** (`src/signal/filter.ts`). A
    forward-backward filtered 2nd-order biquad kills sensor noise without
    phase-distorting the signal, which would smear DTW alignment.
-3. **Length-normalize** to the template length so matching is apples-to-apples
+3. **Auto-trim to the motion event** (`src/signal/segmenter.ts`). Computes
+   3D jerk (Euclidean speed of the acceleration vector's tip), smooths it,
+   and trims the recording to the contiguous active region where smoothed
+   jerk exceeds 15% of its peak. Without this step, a 3 s recording of a
+   300 ms flick wastes 90% of the template on still gravity vector, and
+   matching that template against any still live window finds a near-zero
+   distance and fires a false positive. **This is the single biggest
+   reliability lever in the system.**
+4. **Length-normalize** to the template length so matching is apples-to-apples
    (`src/signal/normalize.ts → resampleToLength`).
-4. **Z-score per channel** so amplitude differences (a brisker swing of the
+5. **Z-score per channel** so amplitude differences (a brisker swing of the
    hand vs. a lazy one) don't dominate the distance.
 
-Both templates and live windows are processed identically.
+Both templates and live windows are processed identically. A live window that
+contains no detectable motion is dropped without scoring.
+
+## The energy gate
+
+Before *any* template matching at inference time, the recognizer checks the
+variance of the magnitude channel over the last 250 ms. If the ring is
+essentially still (variance below ~0.003 g²), recognition is skipped entirely
+for that tick. This is double-protection against still-window false positives
+that complements the template trimming above.
 
 ## The fast path: LB_Keogh + magnitude + multivariate
 
@@ -115,8 +132,10 @@ For each scoring tick (4 Hz), the recognizer goes template by template:
    channels matters: it tells us that *the same moment* in time aligns
    across all axes.
 
-The Sakoe-Chiba band radius is 10% of the template length, which is a sane
-default everywhere from short gestures to whole rakaats.
+The Sakoe-Chiba band radius is 20% of the template length. Trimmed templates
+are short (often 10-30 samples), and a tighter band would over-constrain DTW's
+ability to absorb the small speed differences between recording and live
+execution.
 
 ## The threshold
 
@@ -164,6 +183,17 @@ The pill at the top of the Live tab tells you the arming state:
 - **arming…** — Hz is good, waiting out the 2 s gate.
 - **armed** — recognizer is running.
 
+## Latency
+
+End-to-end latency from finishing a gesture to the chime is:
+
+- BLE delivery: ~50 ms inherent
+- Energy gate + DTW scoring tick: every 50 ms (20 Hz inference cadence)
+- DTW itself on trimmed templates: <2 ms
+
+Worst-case latency from gesture completion to chime is ~150 ms. Below the
+human "instantaneous" threshold of ~200 ms.
+
 ## Tuning checklist when detection isn't behaving
 
 | Symptom | What to try |
@@ -174,9 +204,20 @@ The pill at the top of the Live tab tells you the arming state:
 | Misses depending on ring rotation | Magnitude-first matching already minimizes this; if you still see it, record samples with the ring in multiple rotations. |
 | Fires multiple times per gesture | Increase template length (record slower, longer reps). Refractory currently maxes at 1.5 s — for longer activities like rakaat, that needs lifting. |
 
+| Trim feedback shows "no motion detected" | The gesture's peak jerk is below 3 g/s. Make it more pronounced, or lower `minPeakJerk` in `src/signal/segmenter.ts`. |
+| Trim feedback shows a huge trimmed region | The gesture is being captured as continuous motion. That's actually fine — you'll just have a longer template. Recording a more discrete gesture (clearly start → do → stop) trims tighter. |
+
 ## Future enhancements
 
 See the *Future enhancements* section of the project plan for the roadmap
 beyond the POC: phase-decomposition detection for periodic multi-phase
 activities, learned 1D-CNN embeddings, webhook triggers, on-device transfer
 learning, and so on.
+
+The next reliability escalation, if needed, is **SPRING-style online
+subsequence DTW** (Sakurai et al, ICDE 2007). Instead of evaluating
+fixed-size windows on a timer, SPRING updates the DP column on every new
+sample and fires the moment a subsequence beats threshold. Drops latency to
+the BLE delivery floor (~50 ms) and eliminates the windowing entirely.
+Worth ~2 days of refactor; only justified if the current pipeline misses
+its precision target.

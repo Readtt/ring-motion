@@ -8,7 +8,10 @@ type ActivitySummary = Recognizer["activitySummaries"][number];
 const ARM_REQUIRED_HZ = 40;
 const ARM_REQUIRED_MS = 2000;
 
-const INFERENCE_PERIOD_MS = 250;
+// Trimmed templates make DTW cheap enough to score every 50 ms, taking
+// inference latency from ~250 ms (4 Hz) down to ~50 ms (20 Hz). Combined
+// with the segmenter, the user perceives detection as instantaneous.
+const INFERENCE_PERIOD_MS = 50;
 
 export function mountLiveTab(container: HTMLElement): () => void {
   container.innerHTML = `

@@ -4,9 +4,18 @@ import { computeEnvelope, dtwBanded, dtwBandedMD, lbKeogh, type Envelope } from 
 import { prepareTemplate } from "./template";
 import { sensitivityMultiplier } from "./threshold";
 
-const BAND_PERCENT = 0.1;
+// 20% band gives short trimmed templates enough warping room to absorb
+// natural speed variation between recording and live execution.
+const BAND_PERCENT = 0.2;
 const SAMPLE_RATE_HZ = 50;
-const SCALES = [0.8, 1.0, 1.2];
+// Trimmed templates capture the user's natural duration well; modest scale
+// exploration (±15%) handles small speed differences without bloating cost.
+const SCALES = [0.85, 1.0, 1.15];
+// Energy gate: skip recognition unless the magnitude channel of the last
+// ENERGY_WINDOW_MS shows variance above ENERGY_MIN. A still ring sits well
+// below this; any deliberate motion clears it instantly.
+const ENERGY_WINDOW_MS = 250;
+const ENERGY_MIN = 0.003;
 
 export interface DetectionCandidate {
   activityId: string;
@@ -87,6 +96,12 @@ export class Recognizer {
    */
   evaluate(readings: readonly MotionReading[], now: number): DetectionCandidate[] {
     if (this.runtimes.size === 0 || readings.length < 5) return [];
+
+    // Energy gate: cheap pre-check that suppresses all matching when the ring
+    // is essentially still. This is the single biggest false-positive killer —
+    // without it, any still-period window matches still padding inside templates.
+    if (!hasRecentMotion(readings)) return [];
+
     const detections: DetectionCandidate[] = [];
 
     for (const runtime of this.runtimes.values()) {
@@ -183,4 +198,30 @@ function sliceFrom(readings: readonly MotionReading[], startTs: number): MotionR
     out.unshift(r);
   }
   return out;
+}
+
+function hasRecentMotion(readings: readonly MotionReading[]): boolean {
+  const head = readings[readings.length - 1];
+  if (!head) return false;
+  const cutoff = head.timestamp - ENERGY_WINDOW_MS;
+  let sum = 0;
+  let count = 0;
+  for (let i = readings.length - 1; i >= 0; i -= 1) {
+    const r = readings[i];
+    if (!r) continue;
+    if (r.timestamp < cutoff) break;
+    sum += r.mag;
+    count += 1;
+  }
+  if (count < 3) return false;
+  const mean = sum / count;
+  let variance = 0;
+  for (let i = readings.length - 1; i >= 0; i -= 1) {
+    const r = readings[i];
+    if (!r) continue;
+    if (r.timestamp < cutoff) break;
+    variance += (r.mag - mean) ** 2;
+  }
+  variance /= count;
+  return variance >= ENERGY_MIN;
 }
