@@ -311,3 +311,126 @@ body {
   justify-content: space-between;
   gap: 12px;
 }
+
+/* Live tab */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text);
+  user-select: none;
+}
+.toggle input {
+  display: none;
+}
+.toggle-track {
+  width: 40px;
+  height: 22px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  position: relative;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: var(--text-dim);
+  border-radius: 50%;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.toggle input:checked + .toggle-track {
+  background: rgba(0, 212, 255, 0.15);
+  border-color: var(--accent);
+}
+.toggle input:checked + .toggle-track .toggle-knob {
+  transform: translateX(18px);
+  background: var(--accent);
+}
+
+.live-activities {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.live-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel-2);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.live-row-name {
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
+.live-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.enable-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.badge {
+  background: var(--accent);
+  color: #00161e;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  min-width: 32px;
+  text-align: center;
+}
+
+.event-feed {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.event-feed li {
+  display: grid;
+  grid-template-columns: 90px 1fr 60px;
+  gap: 12px;
+  align-items: center;
+  background: var(--panel-2);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.event-feed .time {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.event-feed .ev-name {
+  font-weight: 500;
+}
+.event-feed .ev-score {
+  text-align: right;
+  color: var(--good);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,5 +1,6 @@
 import { mountConnectTab } from "./connect";
 import { mountActivitiesTab } from "./record";
+import { mountLiveTab } from "./monitor";
 
 type TabId = "connect" | "activities" | "live";
 
@@ -58,7 +59,7 @@ export function mountShell(root: HTMLElement): void {
     });
     if (tab === "connect") cleanup = mountConnectTab(content, status);
     else if (tab === "activities") cleanup = mountActivitiesTab(content);
-    else content.innerHTML = `<section class="panel"><p class="muted">Live detection lands in the next commit.</p></section>`;
+    else cleanup = mountLiveTab(content);
   }
 
   tabs.addEventListener("click", (event) => {
