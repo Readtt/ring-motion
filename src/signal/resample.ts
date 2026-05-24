@@ -51,8 +51,8 @@ export function resampleUniform(
       cursor += 1;
     }
     const a = readings[cursor];
-    const b = readings[cursor + 1] ?? a;
     if (!a) return null;
+    const b = readings[cursor + 1] ?? a;
     const span = b.timestamp - a.timestamp;
     if (span > largestGap) largestGap = span;
     const t = span > 0 ? (targetTs - a.timestamp) / span : 0;
