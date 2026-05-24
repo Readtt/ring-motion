@@ -1,5 +1,4 @@
 import { ring, motionStats, liveBuffer } from "../state";
-import { decodeMotionPacket } from "../ble/motion";
 import { LiveChart } from "./chart";
 
 interface StatusSetter {
@@ -46,17 +45,16 @@ export function mountConnectTab(container: HTMLElement, status: StatusSetter): (
     disconnectBtn.hidden = false;
     metricsEl.hidden = false;
     deviceInfo.textContent = ring.deviceName || "ring connected";
+    // Replay anything already in the live buffer so the chart isn't blank on tab re-entry.
+    liveBuffer.snapshot().forEach((r) => chart.push(r));
   }
 
-  const unsubscribePacket = ring.onPacket((packet) => {
-    const reading = decodeMotionPacket(packet);
-    if (!reading) return;
-    const snapshot = motionStats.push(reading.timestamp);
+  const unsubscribeReading = liveBuffer.subscribe((reading) => {
+    const snapshot = motionStats.snapshot();
     metricHz.textContent = snapshot.sampleRateHz.toFixed(0);
     metricJitter.textContent = snapshot.jitterMs.toFixed(1);
     metricSamples.textContent = snapshot.packetCount.toLocaleString();
     chart.push(reading);
-    liveBuffer.push(reading);
   });
 
   const unsubscribeDisconnect = ring.onDisconnect(() => {
@@ -66,7 +64,6 @@ export function mountConnectTab(container: HTMLElement, status: StatusSetter): (
     pairBtn.hidden = false;
     pairBtn.disabled = false;
     deviceInfo.textContent = "";
-    liveBuffer.clear();
     chart.clear();
   });
 
@@ -80,8 +77,6 @@ export function mountConnectTab(container: HTMLElement, status: StatusSetter): (
       metricsEl.hidden = false;
       disconnectBtn.hidden = false;
       pairBtn.hidden = true;
-      motionStats.reset();
-      liveBuffer.clear();
       chart.clear();
       await ring.enableRaw();
       ring.probeBattery().then((battery) => {
@@ -104,7 +99,7 @@ export function mountConnectTab(container: HTMLElement, status: StatusSetter): (
   });
 
   return () => {
-    unsubscribePacket();
+    unsubscribeReading();
     unsubscribeDisconnect();
     chart.destroy();
   };

@@ -1,5 +1,5 @@
 import { RingBleClient } from "./ble/ringBle";
-import { MotionStats } from "./ble/motion";
+import { MotionStats, decodeMotionPacket } from "./ble/motion";
 import type { MotionReading } from "./ble/motion";
 
 const BUFFER_SECONDS = 30;
@@ -48,3 +48,18 @@ class LiveBuffer {
 export const ring = new RingBleClient();
 export const motionStats = new MotionStats();
 export const liveBuffer = new LiveBuffer();
+
+// Always-on pipeline: decode every BLE notification once at module load and
+// feed the global motionStats + liveBuffer. UI tabs subscribe to liveBuffer
+// for their own consumption; they must NOT also call decode/push themselves.
+ring.onPacket((packet) => {
+  const reading = decodeMotionPacket(packet);
+  if (!reading) return;
+  motionStats.push(reading.timestamp);
+  liveBuffer.push(reading);
+});
+
+ring.onDisconnect(() => {
+  motionStats.reset();
+  liveBuffer.clear();
+});
